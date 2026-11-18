@@ -370,19 +370,46 @@ def pagina_relatorios():
     ano = st.selectbox("Ano", anos_disponiveis(), key="rel_ano")
     base = base_completa()
     quadro = anual.quadro_anual(base, ano)
-    registros, _ = carregar_cestas()
-    por_sas = anual.cestas_por_sas_no_ano(registros, ano)
-    por_und = anual.cestas_por_unidade_no_ano(registros, ano)
+    todas = [*anual.CATALOGO, anual.OUTROS]
+    atalhos = {"Todas": todas, "Só cestas": [anual.ALIMENTACAO], "Só passagens": [anual.PASSAGENS],
+               "Benefícios Eventuais (cestas e passagens)": [anual.ALIMENTACAO, anual.PASSAGENS]}
+
+    def aplicar_atalho(nome):
+        st.session_state["rel_atividades"] = atalhos[nome]
+
+    st.session_state.setdefault("rel_atividades", todas)
+    for coluna, nome in zip(st.columns([1, 1, 1, 2.2]), atalhos):
+        coluna.button(nome, on_click=aplicar_atalho, args=(nome,), width="stretch")
+    escolhidas = st.multiselect("Atividades que entram no relatório", todas, key="rel_atividades",
+                                help="Escolha uma ou mais atividades. O PDF e o Excel trazem só as escolhidas.")
+    if not escolhidas:
+        st.info("Escolha pelo menos uma atividade para emitir o relatório.")
+        return
+    escolhidas = [a for a in todas if a in escolhidas]
+    quadro = quadro[quadro["atividade"].isin(escolhidas)]
+    base = base[base["atividade"].isin(escolhidas)]
+    vazio = pd.DataFrame()
+    if anual.ALIMENTACAO in escolhidas:
+        registros, _ = carregar_cestas()
+        por_sas = anual.cestas_por_sas_no_ano(registros, ano)
+        por_und = anual.cestas_por_unidade_no_ano(registros, ano)
+    else:
+        por_sas = por_und = vazio
+    sufixo = "" if len(escolhidas) == len(todas) else "_" + "_".join(
+        {anual.ALIMENTACAO: "cestas", anual.PASSAGENS: "passagens", anual.SIGRC: "sigrc", anual.SEI: "sei",
+         anual.PBF: "pbf", anual.CARTEIRA_IDOSO: "carteira_idoso", anual.OUTROS: "outros"}[a] for a in escolhidas)
     c1, c2 = st.columns(2)
     c1.download_button("🖨️ Relatório anual (PDF)", relatorio_anual.gerar_pdf_anual(quadro, ano, por_sas),
-                       file_name=f"monitoramento_anual_dibes_{ano}.pdf", mime="application/pdf", type="primary",
-                       width="stretch")
+                       file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.pdf", mime="application/pdf",
+                       type="primary", width="stretch")
     c2.download_button("⬇️ Planilha anual (Excel)",
                        relatorio_anual.gerar_excel_anual(quadro, ano, por_sas, por_und, base),
-                       file_name=f"monitoramento_anual_dibes_{ano}.xlsx", width="stretch",
+                       file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.xlsx", width="stretch",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    st.caption("PDF: quadro do ano por atividade (Jan a Dez e Total) e cestas por SAS. Excel: quadro anual, "
-               "cestas por SAS e por unidade e todos os lançamentos.")
+    st.caption("PDF: quadro do ano das atividades escolhidas (Jan a Dez e Total)"
+               + (" e cestas por SAS" if not por_sas.empty else "") + ". Excel: quadro anual"
+               + (", cestas por SAS e por unidade" if not por_sas.empty else "")
+               + " e os lançamentos das atividades escolhidas.")
 
 
 # ---------------------------------------------------------------- navegação

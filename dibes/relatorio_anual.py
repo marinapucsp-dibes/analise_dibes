@@ -63,9 +63,11 @@ def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por
 def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> bytes:
     meses = anual.MESES_COLUNAS
     larguras = [5.2 * cm] + [1.6 * cm] * 12 + [2.2 * cm]
+    atividades = [a for a in [*anual.CATALOGO, anual.OUTROS] if a in set(quadro["atividade"])]
+    todas = len(atividades) == len(anual.CATALOGO) + 1
     corpo = [Paragraph(f"Monitoramento Anual DIBES — {ano}", TITULO),
-             Paragraph("Atividades lançadas mês a mês · Benefícios Eventuais, SIGRC, SEI, PBF, Carteira da Pessoa Idosa e outras ações",
-                       SUBTITULO)]
+             Paragraph("Atividades lançadas mês a mês · " + ("Benefícios Eventuais, SIGRC, SEI, PBF, Carteira da "
+                       "Pessoa Idosa e outras ações" if todas else ", ".join(atividades)), SUBTITULO)]
     for atividade in [*anual.CATALOGO, anual.OUTROS]:
         parte = quadro[quadro["atividade"] == atividade]
         if parte.empty:
@@ -84,9 +86,10 @@ def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> by
         t = tabela(linhas, larguras, tuple(destaque))
         t.setStyle([("FONTSIZE", (0, 0), (-1, -1), 7), ("FONT", (-1, 1), (-1, -1), "Helvetica-Bold", 7)])
         corpo.append(KeepTogether([Paragraph(atividade, SECAO), t, Spacer(1, 4)]))
-    corpo.append(Paragraph("Linhas em itálico e destacadas são calculadas a partir dos valores lançados. As cestas "
-                           "concedidas pelas SAS/unidades e em emergências vêm do sistema de Cestas Básicas.",
-                           TEXTO))
+    nota = "Linhas em itálico e destacadas são calculadas a partir dos valores lançados."
+    if anual.ALIMENTACAO in atividades:
+        nota += (" As cestas concedidas pelas SAS/unidades e em emergências vêm do sistema de Cestas Básicas.")
+    corpo.append(Paragraph(nota, TEXTO))
     if not por_sas.empty:
         corpo.append(PageBreak())
         corpo.append(Paragraph(f"Cestas concedidas por SAS — {ano}", SECAO))
