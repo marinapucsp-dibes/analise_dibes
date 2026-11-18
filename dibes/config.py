@@ -7,7 +7,7 @@ CAMPOS = {
     "demanda_registrada": "Demanda Registrada",
     "atendimento_social": "Atendimento Social",
     "recibos_emitidos": "Recibos Emitidos",
-    "cestas_concedidas": "Cestas Concedidas",
+    "cestas_concedidas": "Concedido de acordo com registro no SISCR",
 }
 
 # Apelidos (já normalizados: minúsculas, sem acento) que identificam cada coluna.
@@ -20,7 +20,7 @@ APELIDOS = {
     "atendimento_social": ["atendimento social", "registros de atendimento tecnico", "registros de atend",
                            "atendimento tecnico", "atend. tecnico", "atendimentos sociais", "atendimento"],
     "recibos_emitidos": ["quantidade de recibos", "recibos emitidos", "recibos validos", "recibo"],
-    "cestas_concedidas": ["cestas concedidas", "quantidade de cestas", "cestas entregues", "entregues", "concedid"],
+    "cestas_concedidas": ["concedido de acordo", "registro no siscr", "cestas concedidas", "quantidade de cestas", "cestas entregues", "entregues", "concedid"],
 }
 
 # Colunas calculadas nos relatórios de origem, que o sistema recalcula (não são importadas)

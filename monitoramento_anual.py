@@ -123,7 +123,7 @@ def pagina_painel():
     abas = st.tabs(["🧺 Alimentação", "🚌 Passagens", "📨 SIGRC e SEI", "👨‍👩‍👧 PBF", "👵 Carteira da Pessoa Idosa",
                     "➕ Outros", "📋 Quadro completo"])
     with abas[0]:
-        grafico({"Concedidas (SAS/unidades)": serie(quadro, A, "Cestas concedidas (SAS/unidades)"),
+        grafico({"Concedido – registro no SISCR (SAS/unidades)": serie(quadro, A, anual.ROTULO["cestas_concedidas_sas"]),
                  "Concedidas em emergências": serie(quadro, A, "Cestas concedidas em emergências"),
                  "Compradas": serie(quadro, A, "Cestas compradas")}, "Cestas por mês", eixo_y="Cestas")
         grafico({"Valor gasto com cestas": serie(quadro, A, "Valor gasto com cestas")}, "Valor gasto com cestas",
@@ -367,8 +367,14 @@ Formatos aceitos:
 
 def pagina_relatorios():
     st.header("🖨️ Relatórios")
-    ano = st.selectbox("Ano", anos_disponiveis(), key="rel_ano")
+    c1, c2 = st.columns([1, 3])
+    ano = c1.selectbox("Ano", anos_disponiveis(), key="rel_ano")
+    meses = anual.MESES_COLUNAS
+    ini, fim = c2.select_slider("Período", options=meses, value=(meses[0], meses[-1]), key="rel_periodo",
+                                help="O relatório traz só os meses do período, e o Total soma só esses meses.")
+    nums = list(range(meses.index(ini) + 1, meses.index(fim) + 2))
     base = base_completa()
+    base = base[~base["mes"].str.startswith(ano) | base["mes"].str[5:7].astype(int).isin(nums)]
     quadro = anual.quadro_anual(base, ano)
     todas = [*anual.CATALOGO, anual.OUTROS]
     atalhos = {"Todas": todas, "Só cestas": [anual.ALIMENTACAO], "Só passagens": [anual.PASSAGENS],
@@ -391,22 +397,25 @@ def pagina_relatorios():
     vazio = pd.DataFrame()
     if anual.ALIMENTACAO in escolhidas:
         registros, _ = carregar_cestas()
+        registros = registros[registros["mes"].str[5:7].astype(int).isin(nums)]
         por_sas = anual.cestas_por_sas_no_ano(registros, ano)
         por_und = anual.cestas_por_unidade_no_ano(registros, ano)
     else:
         por_sas = por_und = vazio
-    sufixo = "" if len(escolhidas) == len(todas) else "_" + "_".join(
+    periodo = relatorio_anual.periodo_texto(nums)
+    sufixo = ("" if not periodo else "_" + periodo.lower().replace(" a ", "_a_"))
+    sufixo += "" if len(escolhidas) == len(todas) else "_" + "_".join(
         {anual.ALIMENTACAO: "cestas", anual.PASSAGENS: "passagens", anual.SIGRC: "sigrc", anual.SEI: "sei",
          anual.PBF: "pbf", anual.CARTEIRA_IDOSO: "carteira_idoso", anual.OUTROS: "outros"}[a] for a in escolhidas)
     c1, c2 = st.columns(2)
-    c1.download_button("🖨️ Relatório anual (PDF)", relatorio_anual.gerar_pdf_anual(quadro, ano, por_sas),
+    c1.download_button("🖨️ Relatório anual (PDF)", relatorio_anual.gerar_pdf_anual(quadro, ano, por_sas, nums),
                        file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.pdf", mime="application/pdf",
                        type="primary", width="stretch")
     c2.download_button("⬇️ Planilha anual (Excel)",
-                       relatorio_anual.gerar_excel_anual(quadro, ano, por_sas, por_und, base),
+                       relatorio_anual.gerar_excel_anual(quadro, ano, por_sas, por_und, base, nums),
                        file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.xlsx", width="stretch",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    st.caption("PDF: quadro do ano das atividades escolhidas (Jan a Dez e Total)"
+    st.caption(f"PDF: quadro das atividades escolhidas ({periodo or 'Jan a Dez'} e Total)"
                + (" e cestas por SAS" if not por_sas.empty else "") + ". Excel: quadro anual"
                + (", cestas por SAS e por unidade" if not por_sas.empty else "")
                + " e os lançamentos das atividades escolhidas.")

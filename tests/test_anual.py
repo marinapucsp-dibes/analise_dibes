@@ -29,7 +29,7 @@ def test_quadro_anual_com_sistema_de_cestas_e_digitado(tmp_path):
     base = anual.lancamentos(banco.carregar_atividades(caminho), anual.cestas_do_sistema(registros, emerg))
     q = anual.quadro_anual(base, "2026").set_index(["atividade", "indicador"])
 
-    concedidas = q.loc[(A, "Cestas concedidas (SAS/unidades)")]
+    concedidas = q.loc[(A, anual.ROTULO["cestas_concedidas_sas"])]
     assert concedidas[1] == 5298  # o sistema de cestas prevalece sobre o digitado (1)
     assert concedidas[2] == 4800  # mês fora do sistema: vale o digitado
     assert q.loc[(A, "Total de cestas concedidas"), "Total"] == 5298 + 199 + 4800
@@ -143,3 +143,17 @@ def test_carteira_da_pessoa_idosa_no_quadro_e_na_importacao():
     q = anual.quadro_anual(r.dados, "2026")
     linha = q[q["indicador"] == "Carteiras da Pessoa Idosa emitidas"].iloc[0]
     assert linha["atividade"] == anual.CARTEIRA_IDOSO and linha["Total"] == 42
+
+
+def test_relatorios_por_periodo():
+    base = pd.DataFrame({"mes": ["2026-01", "2026-03", "2026-04"], "atividade": [anual.PASSAGENS] * 3,
+                         "indicador": ["passagens_compradas"] * 3, "valor": [10.0, 20.0, 5.0]})
+    nums = [3, 4]
+    q = anual.quadro_anual(base[base["mes"].str[5:7].astype(int).isin(nums)], "2026")
+    assert q.set_index("indicador").loc["Passagens compradas", "Total"] == 25
+    xl = pd.read_excel(io.BytesIO(relatorio_anual.gerar_excel_anual(q, "2026", pd.DataFrame(), pd.DataFrame(),
+                                                                    base, nums)), sheet_name=None)
+    assert list(xl["Quadro anual"].columns) == ["Atividade", "Indicador", "Mar", "Abr", "Total"]
+    assert set(xl["Lançamentos"]["Mês"]) == {"2026-03", "2026-04"}
+    assert relatorio_anual.periodo_texto(nums) == "Mar a Abr"
+    assert relatorio_anual.gerar_pdf_anual(q, "2026", pd.DataFrame(), nums)[:4] == b"%PDF"

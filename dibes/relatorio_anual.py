@@ -28,10 +28,31 @@ def valor_texto(v, unidade: str) -> str:
     return num(v)
 
 
-def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por_unidade: pd.DataFrame,
-                      lancamentos: pd.DataFrame) -> bytes:
+def _so_meses(tabela: pd.DataFrame, nums: list[int]) -> pd.DataFrame:
+    """Mantém só as colunas dos meses do período (1..12) e recalcula o Total."""
+    if tabela.empty:
+        return tabela
+    fora = [m for m in range(1, 13) if m not in nums]
+    tabela = tabela.drop(columns=fora)
+    tabela["Total"] = tabela[nums].sum(axis=1, min_count=1)
+    return tabela
+
+
+def periodo_texto(nums: list[int]) -> str:
+    if len(nums) == 12:
+        return ""
     meses = anual.MESES_COLUNAS
-    q = quadro.rename(columns={i + 1: m for i, m in enumerate(meses)})
+    return meses[nums[0] - 1] if len(nums) == 1 else f"{meses[nums[0] - 1]} a {meses[nums[-1] - 1]}"
+
+
+def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por_unidade: pd.DataFrame,
+                      lancamentos: pd.DataFrame, nums: list[int] | None = None) -> bytes:
+    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses."""
+    nums = list(range(1, 13)) if nums is None else nums
+    quadro = quadro.drop(columns=[m for m in range(1, 13) if m not in nums])
+    por_sas, por_unidade = _so_meses(por_sas.copy(), nums), _so_meses(por_unidade.copy(), nums)
+    meses = [anual.MESES_COLUNAS[i - 1] for i in nums]
+    q = quadro.rename(columns={i: anual.MESES_COLUNAS[i - 1] for i in nums})
     q = q.rename(columns={"atividade": "Atividade", "indicador": "Indicador"})
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xl:
@@ -41,13 +62,14 @@ def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por
             for col in range(3, 3 + len(meses) + 1):
                 aba.cell(row=linha, column=col).number_format = FORMATO_EXCEL.get(unidade, "#,##0")
         if not por_sas.empty:
-            por_sas.rename(columns={i + 1: m for i, m in enumerate(meses)}).reset_index() \
+            por_sas.rename(columns={i: anual.MESES_COLUNAS[i - 1] for i in nums}).reset_index() \
                 .rename(columns={"sas": "SAS"}).to_excel(xl, sheet_name="Cestas por SAS", index=False)
         if not por_unidade.empty:
-            por_unidade.rename(columns={i + 1: m for i, m in enumerate(meses)}) \
+            por_unidade.rename(columns={i: anual.MESES_COLUNAS[i - 1] for i in nums}) \
                 .rename(columns={"sas": "SAS", "unidade": "Unidade", "tipo": "Tipo"}) \
                 .to_excel(xl, sheet_name="Cestas por unidade", index=False)
-        lanc = lancamentos[lancamentos["mes"].str.startswith(ano)].copy()
+        lanc = lancamentos[lancamentos["mes"].str.startswith(ano)
+                           & lancamentos["mes"].str[5:7].astype(int).isin(nums)].copy()
         lanc["indicador"] = lanc["indicador"].map(lambda i: anual.ROTULO.get(i, i))
         lanc.rename(columns={"mes": "Mês", "atividade": "Atividade", "indicador": "Indicador", "valor": "Valor"}) \
             [["Mês", "Atividade", "Indicador", "Valor"]].sort_values(["Mês", "Atividade"]) \
@@ -60,12 +82,17 @@ def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por
     return buf.getvalue()
 
 
-def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> bytes:
-    meses = anual.MESES_COLUNAS
-    larguras = [5.2 * cm] + [1.6 * cm] * 12 + [2.2 * cm]
+def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, nums: list[int] | None = None) -> bytes:
+    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses."""
+    nums = list(range(1, 13)) if nums is None else nums
+    por_sas = _so_meses(por_sas.copy(), nums)
+    meses = [anual.MESES_COLUNAS[i - 1] for i in nums]
+    periodo = periodo_texto(nums)
+    # com menos meses, a coluna do indicador fica mais larga (até 10 cm)
+    larguras = [min(10 * cm, 26.7 * cm - 2.2 * cm - 1.6 * cm * len(nums))] + [1.6 * cm] * len(nums) + [2.2 * cm]
     atividades = [a for a in [*anual.CATALOGO, anual.OUTROS] if a in set(quadro["atividade"])]
     todas = len(atividades) == len(anual.CATALOGO) + 1
-    corpo = [Paragraph(f"Monitoramento Anual DIBES — {ano}", TITULO),
+    corpo = [Paragraph(f"Monitoramento Anual DIBES — {ano}" + (f" ({periodo})" if periodo else ""), TITULO),
              Paragraph("Atividades lançadas mês a mês · " + ("Benefícios Eventuais, SIGRC, SEI, PBF, Carteira da "
                        "Pessoa Idosa e outras ações" if todas else ", ".join(atividades)), SUBTITULO)]
     for atividade in [*anual.CATALOGO, anual.OUTROS]:
@@ -79,7 +106,7 @@ def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> by
             rotulo = r["indicador"] + (" (R$)" if r["unidade"] == "R$" else "")
             nome = Paragraph(("<i>%s</i>" if r["calculado"] else "%s") % rotulo, CELULA)
             unidade = "n2" if r["unidade"] == "R$" else r["unidade"]
-            linhas.append([nome, *[valor_texto(r[m], unidade) for m in range(1, 13)],
+            linhas.append([nome, *[valor_texto(r[m], unidade) for m in nums],
                            valor_texto(r["Total"], unidade)])
             if r["calculado"]:
                 destaque.append(len(linhas) - 1)
@@ -92,12 +119,12 @@ def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> by
     corpo.append(Paragraph(nota, TEXTO))
     if not por_sas.empty:
         corpo.append(PageBreak())
-        corpo.append(Paragraph(f"Cestas concedidas por SAS — {ano}", SECAO))
+        corpo.append(Paragraph(f"Cestas concedidas por SAS — {ano}" + (f" ({periodo})" if periodo else ""), SECAO))
         linhas = [["SAS", *meses, "Total"]]
         for sas, r in por_sas.iterrows():
-            linhas.append([Paragraph(sas, CELULA), *[num(r[m]) for m in range(1, 13)], num(r["Total"])])
+            linhas.append([Paragraph(sas, CELULA), *[num(r[m]) for m in nums], num(r["Total"])])
         totais = por_sas.sum(min_count=1)
-        linhas.append(["Total", *[num(totais[m]) for m in range(1, 13)], num(totais["Total"])])
+        linhas.append(["Total", *[num(totais[m]) for m in nums], num(totais["Total"])])
         t = tabela(linhas, larguras, (len(linhas) - 1,))
         t.setStyle([("FONTSIZE", (0, 0), (-1, -1), 7)])
         corpo.append(t)
@@ -108,7 +135,8 @@ def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame) -> by
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(TINTA_2)
-        canvas.drawString(1.5 * cm, 1 * cm, f"Monitoramento Anual DIBES · {ano} · emitido em {emitido}")
+        canvas.drawString(1.5 * cm, 1 * cm, f"Monitoramento Anual DIBES · {ano}" + (f" ({periodo})" if periodo else "")
+                          + f" · emitido em {emitido}")
         canvas.drawRightString(landscape(A4)[0] - 1.5 * cm, 1 * cm, f"Página {doc.page}")
         canvas.restoreState()
 

@@ -35,7 +35,7 @@ SECOES = {
 
 # apelidos dos indicadores; vence o apelido mais longo contido no texto
 APELIDOS = {
-    "cestas_concedidas_sas": ["cestas concedidas (sas", "cestas concedidas sas", "cestas concedidas pelas sas",
+    "cestas_concedidas_sas": ["concedido de acordo com registro no siscr", "registro no siscr", "cestas concedidas (sas", "cestas concedidas sas", "cestas concedidas pelas sas",
                               "cestas concedidas por sas", "concedidas pelas unidades", "cestas concedidas"],
     "cestas_emergencias": ["emergencia"],
     "cestas_compradas": ["cestas compradas", "cestas adquiridas"],

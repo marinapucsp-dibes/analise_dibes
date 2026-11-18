@@ -576,9 +576,9 @@ def destaques(df: pd.DataFrame, mes: str):
         st.success("Todas as unidades com cota concederam ao menos 10% dela. ✅")
     else:
         t = baixa[["sas", "unidade", "tipo", "cota_disponivel", "cestas_concedidas", "uso_cota"]]
-        t.columns = ["SAS", "Unidade", "Tipo", "Cota Disponível", "Cestas Concedidas", "% da cota concedida"]
+        t.columns = ["SAS", "Unidade", "Tipo", "Cota Disponível", "Concedido (SISCR)", "% da cota concedida"]
         estilo = t.style.apply(lambda linha: [VERMELHO] * len(linha), axis=1).format(
-            {"% da cota concedida": "{:.1f}%", "Cota Disponível": "{:.0f}", "Cestas Concedidas": "{:.0f}"})
+            {"% da cota concedida": "{:.1f}%", "Cota Disponível": "{:.0f}", "Concedido (SISCR)": "{:.0f}"})
         st.dataframe(estilo, hide_index=True, width="stretch")
     st.divider()
 

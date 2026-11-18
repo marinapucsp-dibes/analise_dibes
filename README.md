@@ -12,7 +12,7 @@ com gráficos, indicadores e alertas de conferência.
 | Demanda Registrada | |
 | Atendimento Social | |
 | Quantidade de Recibos Emitidos | |
-| Quantidade de Cestas Concedidas | |
+| Concedido de acordo com registro no SISCR (cestas concedidas) | |
 
 Também são aceitos os nomes usados no painel mensal da Secretaria: *Cotas*, *Cestas Recebidas*
 (= Quantidade Solicitada), *Demanda pelo Benefício*, *Registros de Atend. Técnico* (= Atendimento Social),

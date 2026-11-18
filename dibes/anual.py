@@ -23,7 +23,7 @@ OUTROS = "Outros"
 # atividade -> [(indicador, rótulo, unidade)]; unidade "R$" = valor em reais
 CATALOGO: dict[str, list[tuple[str, str, str]]] = {
     ALIMENTACAO: [
-        ("cestas_concedidas_sas", "Cestas concedidas (SAS/unidades)", "n"),
+        ("cestas_concedidas_sas", "Concedido de acordo com registro no SISCR (SAS/unidades)", "n"),
         ("cestas_emergencias", "Cestas concedidas em emergências", "n"),
         ("cestas_compradas", "Cestas compradas", "n"),
         ("valor_cestas", "Valor gasto com cestas", "R$"),

@@ -31,7 +31,7 @@ FUNDO_TOTAL = colors.HexColor("#f0efec")
 ROTULO_CURTO = {
     "cota_disponivel": "Cota\nDisponível", "quantidade_solicitada": "Quantidade\nSolicitada",
     "demanda_registrada": "Demanda\nRegistrada", "atendimento_social": "Atendimento\nSocial",
-    "recibos_emitidos": "Recibos\nEmitidos", "cestas_concedidas": "Cestas\nConcedidas",
+    "recibos_emitidos": "Recibos\nEmitidos", "cestas_concedidas": "Concedido\n(SISCR)",
 }
 
 estilos = getSampleStyleSheet()

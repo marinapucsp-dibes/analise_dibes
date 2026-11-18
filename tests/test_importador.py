@@ -38,7 +38,7 @@ def test_html_colado_com_total_divergente():
     assert list(r.dados["unidade"]) == ["CRAS Vila Nova", "CREAS Regional"]
     assert list(r.dados["tipo"]) == ["CRAS", "CREAS"]
     assert r.dados["cestas_concedidas"].sum() == 115
-    assert any("Cestas Concedidas" in a and "difere" in a for a in r.avisos)
+    assert any("registro no SISCR" in a and "difere" in a for a in r.avisos)
 
 
 def test_planilha_transposta_csv():

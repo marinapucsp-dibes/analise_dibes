@@ -26,8 +26,8 @@ Significado dos campos:
 (não necessariamente atendidas).
 - Atendimento Social: atendimentos técnicos com avaliação favorável à concessão.
 - Recibos Emitidos: recibos válidos (sem duplicidade).
-- Cestas Concedidas: cestas entregues (pode haver mais de uma cesta por recibo/família).
-- Cestas em estoque = Quantidade Solicitada − Cestas Concedidas (negativo = uso de estoque de meses anteriores).
+- Concedido de acordo com registro no SISCR ("cestas concedidas"): cestas entregues, conforme registro no SISCR (pode haver mais de uma cesta por recibo/família).
+- Cestas em estoque = Quantidade Solicitada − Concedido (negativo = uso de estoque de meses anteriores).
 - Recibos sem atendimento = Recibos − Atendimento Social: indica emissão de recibo fora do fluxo \
 (sem registro de atendimento social). Acima de 10% dos recibos é ponto crítico.
 - Concessão abaixo de 10% da cota também é ponto crítico.
