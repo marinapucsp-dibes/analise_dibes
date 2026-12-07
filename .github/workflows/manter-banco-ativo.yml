@@ -1,0 +1,43 @@
+# Faz uma consulta simples ao banco (Supabase) a cada 3 dias para que o
+# projeto gratuito não seja pausado por falta de uso (o Supabase pausa após ~7 dias).
+# Requer o segredo DIBES_DATABASE_URL em Settings → Secrets and variables → Actions.
+name: Manter banco ativo
+
+on:
+  schedule:
+    - cron: "17 11 */3 * *"   # a cada 3 dias, por volta das 8h (horário de Brasília)
+  workflow_dispatch:            # permite rodar manualmente pela aba Actions
+
+permissions:
+  actions: write                # para reativar este próprio agendamento (o GitHub desliga após 60 dias sem commits)
+
+jobs:
+  consultar-banco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar driver do Postgres
+        run: pip install "psycopg[binary]>=3.1"
+
+      - name: Consultar o banco
+        env:
+          DIBES_DATABASE_URL: ${{ secrets.DIBES_DATABASE_URL }}
+        run: |
+          python - <<'PY'
+          import os, sys, psycopg
+          url = os.environ.get("DIBES_DATABASE_URL", "").strip()
+          if not url:
+              sys.exit("Segredo DIBES_DATABASE_URL não configurado no GitHub (Settings → Secrets and variables → Actions).")
+          url = url.replace("postgresql+psycopg://", "postgresql://", 1).replace("postgres://", "postgresql://", 1)
+          with psycopg.connect(url, connect_timeout=30) as con:
+              con.execute("select 1")
+          print("Banco respondeu normalmente.")
+          PY
+
+      - name: Manter o agendamento ligado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/manter-banco-ativo.yml/enable" || true
