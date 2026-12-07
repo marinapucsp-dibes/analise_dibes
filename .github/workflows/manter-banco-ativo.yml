@@ -27,10 +27,13 @@ jobs:
           DIBES_DATABASE_URL: ${{ secrets.DIBES_DATABASE_URL }}
         run: |
           python - <<'PY'
-          import os, sys, psycopg
-          url = os.environ.get("DIBES_DATABASE_URL", "").strip()
-          if not url:
-              sys.exit("Segredo DIBES_DATABASE_URL não configurado no GitHub (Settings → Secrets and variables → Actions).")
+          import os, re, sys, psycopg
+          bruto = os.environ.get("DIBES_DATABASE_URL", "")
+          # Aceita o segredo colado com aspas, "DIBES_DATABASE_URL =" ou outras linhas junto.
+          achado = re.search(r"postgres(?:ql)?(?:\+psycopg)?://[^\s\"']+", bruto)
+          if not achado:
+              sys.exit("Segredo DIBES_DATABASE_URL ausente ou sem um endereço postgresql:// (Settings → Secrets and variables → Actions).")
+          url = achado.group(0)
           url = url.replace("postgresql+psycopg://", "postgresql://", 1).replace("postgres://", "postgresql://", 1)
           with psycopg.connect(url, connect_timeout=30) as con:
               con.execute("select 1")
