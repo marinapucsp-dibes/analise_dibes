@@ -50,6 +50,20 @@ def anos_disponiveis() -> list[str]:
     return sorted(anos, reverse=True)
 
 
+def quinzenas_exibicao(q: pd.DataFrame) -> pd.DataFrame:
+    """Tabela de passagens por quinzena com os números já formatados (pt-BR)."""
+    t = q.copy()
+    t["mes"] = t["mes"].map(rotulo_mes)
+    for col in t.columns[2:]:
+        if col in ("Valor gasto com passagens", "Custo médio por passagem"):
+            t[col] = t[col].map(fmt_reais)
+        elif col.startswith("Taxa"):
+            t[col] = t[col].map(lambda v: fmt(v, 1, "%"))
+        else:
+            t[col] = t[col].map(fmt)
+    return t.rename(columns={"mes": "Mês", "quinzena": "Quinzena"})
+
+
 def texto(v, unidade: str) -> str:
     if unidade == "R$":
         return fmt_reais(v)
@@ -158,6 +172,12 @@ def pagina_painel():
         grafico({"Valor gasto com passagens": serie(quadro, P, "Valor gasto com passagens")},
                 "Valor gasto com passagens", reais=True)
         st.dataframe(tabela_exibicao(quadro[quadro["atividade"] == P]), hide_index=True, width="stretch")
+        st.markdown("**Passagens por quinzena**")
+        quinzenas = anual.passagens_por_quinzena(carregar_atividades(), ano)
+        if quinzenas.empty:
+            st.info("Nenhuma passagem lançada neste ano. Use ✍️ Lançar mês.")
+        else:
+            st.dataframe(quinzenas_exibicao(quinzenas), hide_index=True, width="stretch")
     with abas[2]:
         grafico({"Protocolos SIGRC respondidos": serie(quadro, anual.SIGRC, "Protocolos respondidos"),
                  "Processos SEI respondidos": serie(quadro, anual.SEI, "Processos SEI respondidos")},
@@ -202,6 +222,33 @@ def seletor_mes(chave: str = "lanc") -> str:
     return f"{ano}-{mes:02d}"
 
 
+def campo_numero(coluna, rotulo: str, unidade: str, atual, chave: str, ajuda: str | None = None):
+    if unidade == "R$":
+        return coluna.number_input(f"{rotulo} (R$)", min_value=0.0, step=0.01, format="%.2f", help=ajuda,
+                                   value=None if atual is None else float(atual), key=chave)
+    return coluna.number_input(rotulo, min_value=0, step=1, help=ajuda,
+                               value=None if atual is None else int(atual), key=chave)
+
+
+def campos_quinzenais(mes: str, itens, existente: dict, valores: dict) -> dict[str, float]:
+    """Passagens: um campo por quinzena para cada indicador. Devolve os totais mensais lançados antes das
+    quinzenas (sem divisão), para não se perderem se as quinzenas ficarem em branco."""
+    A = anual.PASSAGENS
+    antigos = {i: existente[(A, i)] for i, _, _ in itens if (A, i) in existente}
+    if antigos:
+        st.info("Este mês foi lançado antes da divisão por quinzena: " + "; ".join(
+            f"{anual.ROTULO[i]}: {fmt_reais(v) if anual.UNIDADE[i] == 'R$' else fmt(v)}" for i, v in antigos.items())
+            + ". Esses totais continuam valendo enquanto as quinzenas estiverem em branco.", icon="ℹ️")
+    colunas = st.columns(2)
+    for coluna, (q, titulo) in zip(colunas, anual.QUINZENAS.items()):
+        coluna.markdown(f"**{titulo}**")
+        for indicador, rotulo, unidade in itens:
+            chave = anual.chave_quinzena(indicador, q)
+            valores[(A, chave)] = campo_numero(coluna, rotulo, unidade, existente.get((A, chave)),
+                                               f"{mes}_{chave}")
+    return antigos
+
+
 def pagina_lancar():
     st.header("✍️ Lançar mês")
     if "salvo" in st.session_state:
@@ -218,25 +265,23 @@ def pagina_lancar():
 
     with st.form(f"lancar_{mes}"):
         valores: dict[tuple[str, str], float | None] = {}
+        mensais_antigos: dict[str, float] = {}
         for atividade, itens in anual.CATALOGO.items():
             st.subheader(atividade)
+            if atividade == anual.PASSAGENS:
+                mensais_antigos = campos_quinzenais(mes, itens, existente, valores)
+                continue
             colunas = st.columns(3)
             for i, (indicador, rotulo, unidade) in enumerate(itens):
                 coluna = colunas[i % 3]
                 if indicador in anual.AUTOMATICOS and indicador in sistema:
                     coluna.metric(rotulo, fmt(sistema[indicador]), help="Vem do sistema de Cestas Básicas.")
                     continue
-                atual = existente.get((atividade, indicador))
                 ajuda = ("Este mês não está no sistema de Cestas Básicas; digite o total se tiver."
                          if indicador in anual.AUTOMATICOS else None)
-                if unidade == "R$":
-                    valores[(atividade, indicador)] = coluna.number_input(
-                        f"{rotulo} (R$)", min_value=0.0, step=0.01, format="%.2f", help=ajuda,
-                        value=None if atual is None else float(atual), key=f"{mes}_{indicador}")
-                else:
-                    valores[(atividade, indicador)] = coluna.number_input(
-                        rotulo, min_value=0, step=1, help=ajuda,
-                        value=None if atual is None else int(atual), key=f"{mes}_{indicador}")
+                valores[(atividade, indicador)] = campo_numero(coluna, rotulo, unidade,
+                                                               existente.get((atividade, indicador)),
+                                                               f"{mes}_{indicador}", ajuda)
         st.subheader("Outros")
         st.caption("Nome da atividade e n.º de ações. Inclua linhas no fim da tabela.")
         outros = do_mes[do_mes["atividade"] == anual.OUTROS][["indicador", "valor"]]
@@ -251,6 +296,10 @@ def pagina_lancar():
 
     if salvar:
         linhas = [{"atividade": a, "indicador": i, "valor": v} for (a, i), v in valores.items() if v is not None]
+        # total do mês lançado antes das quinzenas: fica valendo enquanto as quinzenas estiverem em branco
+        for indicador, valor in mensais_antigos.items():
+            if all(valores.get((anual.PASSAGENS, anual.chave_quinzena(indicador, q))) is None for q in anual.QUINZENAS):
+                linhas.append({"atividade": anual.PASSAGENS, "indicador": indicador, "valor": valor})
         for r in outros_editado.itertuples(index=False):
             if isinstance(r[0], str) and r[0].strip() and pd.notna(r[1]):
                 linhas.append({"atividade": anual.OUTROS, "indicador": r[0].strip(), "valor": r[1]})
@@ -352,8 +401,9 @@ Formatos aceitos:
             if not substituir:
                 antigos = atividades[atividades["mes"] == mes]
                 chaves = set(zip(novos["atividade"], novos["indicador"].str.upper()))
-                antigos = antigos.loc[[(a, i.upper()) not in chaves for a, i in zip(antigos["atividade"],
-                                                                                 antigos["indicador"])]]
+                # valor mensal importado substitui também as quinzenas já lançadas do mesmo item
+                antigos = antigos.loc[[(a, anual.separar_quinzena(i)[0].upper()) not in chaves
+                                       for a, i in zip(antigos["atividade"], antigos["indicador"])]]
                 novos = pd.concat([antigos[["atividade", "indicador", "valor"]], novos], ignore_index=True)
             banco.salvar_atividades(mes, novos[["atividade", "indicador", "valor"]])
         recarregar()
@@ -402,17 +452,20 @@ def pagina_relatorios():
         por_und = anual.cestas_por_unidade_no_ano(registros, ano)
     else:
         por_sas = por_und = vazio
+    quinzenas = (anual.passagens_por_quinzena(carregar_atividades(), ano, nums) if anual.PASSAGENS in escolhidas
+                 else pd.DataFrame())
     periodo = relatorio_anual.periodo_texto(nums)
     sufixo = ("" if not periodo else "_" + periodo.lower().replace(" a ", "_a_"))
     sufixo += "" if len(escolhidas) == len(todas) else "_" + "_".join(
         {anual.ALIMENTACAO: "cestas", anual.PASSAGENS: "passagens", anual.SIGRC: "sigrc", anual.SEI: "sei",
          anual.PBF: "pbf", anual.CARTEIRA_IDOSO: "carteira_idoso", anual.OUTROS: "outros"}[a] for a in escolhidas)
     c1, c2 = st.columns(2)
-    c1.download_button("🖨️ Relatório anual (PDF)", relatorio_anual.gerar_pdf_anual(quadro, ano, por_sas, nums),
+    c1.download_button("🖨️ Relatório anual (PDF)", relatorio_anual.gerar_pdf_anual(quadro, ano, por_sas, nums, quinzenas),
                        file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.pdf", mime="application/pdf",
                        type="primary", width="stretch")
     c2.download_button("⬇️ Planilha anual (Excel)",
-                       relatorio_anual.gerar_excel_anual(quadro, ano, por_sas, por_und, base, nums),
+                       relatorio_anual.gerar_excel_anual(quadro, ano, por_sas, por_und, base, nums,
+                                                         quinzenas),
                        file_name=f"monitoramento_anual_dibes_{ano}{sufixo}.xlsx", width="stretch",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     st.caption(f"PDF: quadro das atividades escolhidas ({periodo or 'Jan a Dez'} e Total)"

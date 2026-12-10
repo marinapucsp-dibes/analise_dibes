@@ -171,7 +171,7 @@ as atividades da DIBES e acompanhar o ano (Jan a Dez + Total):
 | Atividade | Indicadores |
 |---|---|
 | Benefício Eventual Alimentação | Cestas concedidas pelas SAS/unidades e em emergências (**automático**, do sistema de Cestas Básicas; digitável para meses que não estão lá), cestas compradas, valor gasto |
-| Benefício Eventual Passagens | Solicitações, solicitações atendidas, pessoas beneficiadas, passagens compradas, passagens não utilizadas, valor gasto |
+| Benefício Eventual Passagens | Solicitações, solicitações atendidas, pessoas beneficiadas, passagens compradas, passagens não utilizadas, valor gasto — lançados **por quinzena** (1 a 15 e 16 a 30/31); o mês é a soma das duas |
 | SIGRC | Protocolos respondidos |
 | SEI | Processos SEI respondidos |
 | Programa Bolsa Família (PBF) | Manutenções em lote e manuais |

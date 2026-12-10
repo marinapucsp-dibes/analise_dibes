@@ -157,3 +157,33 @@ def test_relatorios_por_periodo():
     assert set(xl["Lançamentos"]["Mês"]) == {"2026-03", "2026-04"}
     assert relatorio_anual.periodo_texto(nums) == "Mar a Abr"
     assert relatorio_anual.gerar_pdf_anual(q, "2026", pd.DataFrame(), nums)[:4] == b"%PDF"
+
+
+def test_passagens_por_quinzena():
+    P = anual.PASSAGENS
+    q = anual.chave_quinzena
+    atividades = pd.DataFrame({
+        "mes": ["2026-01", "2026-02", "2026-02", "2026-02", "2026-02", "2026-02"],
+        "atividade": [P] * 6,
+        "indicador": ["passagens_compradas", q("passagens_compradas", 1), q("passagens_compradas", 2),
+                      q("valor_passagens", 1), q("valor_passagens", 2), "passagens_compradas"],
+        "valor": [7.0, 10.0, 30.0, 100.0, 300.0, 99.0]})
+    base = anual.lancamentos(atividades, pd.DataFrame())
+    mensal = base.set_index(["mes", "indicador"])["valor"]
+    # o mês soma as quinzenas; o total mensal antigo do mesmo item (99) não conta duas vezes
+    assert mensal[("2026-02", "passagens_compradas")] == 40
+    assert mensal[("2026-02", "valor_passagens")] == 400
+    assert mensal[("2026-01", "passagens_compradas")] == 7  # mês lançado antes das quinzenas
+    quadro = anual.quadro_anual(base, "2026").set_index("indicador")
+    assert quadro.loc["Passagens compradas", "Total"] == 47
+
+    t = anual.passagens_por_quinzena(atividades, "2026")
+    assert t["quinzena"].tolist() == [anual.MES_INTEIRO, anual.QUINZENAS[1], anual.QUINZENAS[2]]
+    assert t["Passagens compradas"].tolist() == [7, 10, 30]
+    assert t["Custo médio por passagem"].tolist()[1:] == [10, 10]
+    assert anual.passagens_por_quinzena(atividades, "2026", [2])["mes"].unique().tolist() == ["2026-02"]
+    pdf = relatorio_anual.gerar_pdf_anual(quadro.reset_index(), "2026", pd.DataFrame(), quinzenas=t)
+    assert pdf[:4] == b"%PDF"
+    xl = pd.read_excel(io.BytesIO(relatorio_anual.gerar_excel_anual(
+        quadro.reset_index(), "2026", pd.DataFrame(), pd.DataFrame(), base, quinzenas=t)), sheet_name=None)
+    assert xl["Passagens por quinzena"]["Quinzena"].tolist()[1] == "1ª quinzena (1 a 15)"

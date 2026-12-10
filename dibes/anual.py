@@ -64,6 +64,40 @@ DERIVADOS = {
 
 MESES_COLUNAS = [m.capitalize() for m in MESES_ABREV]
 
+# Passagens são lançadas por quinzena; gravadas como "<indicador>__q1" e "<indicador>__q2".
+# O mês é a soma das duas. Meses lançados antes disso (sem quinzena) continuam valendo como total do mês.
+QUINZENAS = {1: "1ª quinzena (1 a 15)", 2: "2ª quinzena (16 a 30/31)"}
+QUINZENAIS = [ind for ind, _, _ in CATALOGO[PASSAGENS]]
+MES_INTEIRO = "Mês inteiro (sem quinzena)"
+
+
+def chave_quinzena(indicador: str, quinzena: int) -> str:
+    return f"{indicador}__q{quinzena}"
+
+
+def separar_quinzena(chave: str) -> tuple[str, int | None]:
+    if "__q" in chave:
+        indicador, q = chave.rsplit("__q", 1)
+        return indicador, int(q)
+    return chave, None
+
+
+def _juntar_quinzenas(base: pd.DataFrame) -> pd.DataFrame:
+    """Soma as quinzenas no total do mês; com quinzena lançada, o valor mensal antigo do mesmo item sai."""
+    if base.empty:
+        return base
+    partes = base["indicador"].map(separar_quinzena)
+    q = base.assign(indicador=partes.str[0], quinzena=partes.str[1])
+    eh_q = q["quinzena"].notna()
+    if not eh_q.any():
+        return base
+    somas = (q[eh_q].groupby(["mes", "atividade", "indicador"], as_index=False)["valor"]
+             .sum(min_count=1))
+    com_q = set(zip(somas["mes"], somas["indicador"]))
+    mensais = q[~eh_q]
+    mensais = mensais.loc[[(m, i) not in com_q for m, i in zip(mensais["mes"], mensais["indicador"])]]
+    return pd.concat([mensais.drop(columns="quinzena"), somas], ignore_index=True)
+
 
 def cestas_do_sistema(registros: pd.DataFrame, emergencias: pd.DataFrame) -> pd.DataFrame:
     """Cestas concedidas (Total Geral das SAS) e em emergências, por mês, a partir do sistema de cestas."""
@@ -81,7 +115,7 @@ def cestas_do_sistema(registros: pd.DataFrame, emergencias: pd.DataFrame) -> pd.
 
 def lancamentos(atividades: pd.DataFrame, sistema: pd.DataFrame) -> pd.DataFrame:
     """Todos os valores por mês: o sistema de cestas prevalece sobre o que foi digitado para o mesmo mês."""
-    digitado = atividades[["mes", "atividade", "indicador", "valor"]].copy()
+    digitado = _juntar_quinzenas(atividades[["mes", "atividade", "indicador", "valor"]].copy())
     if not sistema.empty:
         chave_sis = set(zip(sistema["mes"], sistema["indicador"]))
         digitado = digitado.loc[[(m, i) not in chave_sis for m, i in zip(digitado["mes"], digitado["indicador"])]]
@@ -174,3 +208,30 @@ def cestas_por_unidade_no_ano(registros: pd.DataFrame, ano: str) -> pd.DataFrame
                            aggfunc="sum").reindex(columns=range(1, 13))
     tabela["Total"] = tabela.sum(axis=1, min_count=1)
     return tabela.reset_index()
+
+
+def passagens_por_quinzena(atividades: pd.DataFrame, ano: str, nums: list[int] | None = None) -> pd.DataFrame:
+    """Passagens do ano, uma linha por mês e quinzena (meses lançados sem quinzena aparecem como mês inteiro).
+
+    Colunas: mes, quinzena (rótulo), os indicadores de Passagens (rótulos) e os calculados."""
+    nums = list(range(1, 13)) if nums is None else nums
+    d = atividades[(atividades["atividade"] == PASSAGENS) & atividades["mes"].str.startswith(ano)]
+    d = d[d["mes"].str[5:7].astype(int).isin(nums)]
+    if d.empty:
+        return pd.DataFrame()
+    partes = d["indicador"].map(separar_quinzena)
+    d = d.assign(indicador=partes.str[0], quinzena=partes.str[1])
+    meses_com_q = set(d.loc[d["quinzena"].notna(), "mes"])
+    d = d[d["quinzena"].notna() | ~d["mes"].isin(meses_com_q)]
+    d["quinzena"] = d["quinzena"].fillna(0).astype(int)
+    t = d.pivot_table(index=["mes", "quinzena"], columns="indicador", values="valor", aggfunc="sum")
+    t = t.reindex(columns=QUINZENAIS)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        taxa = t["solicitacoes_atendidas"] / t["solicitacoes"].where(t["solicitacoes"] > 0) * 100
+        custo = t["valor_passagens"] / t["passagens_compradas"].where(t["passagens_compradas"] > 0)
+    t = t.rename(columns=ROTULO)
+    t["Taxa de atendimento das solicitações"] = taxa.values
+    t["Custo médio por passagem"] = custo.values
+    t = t.reset_index()
+    t["quinzena"] = t["quinzena"].map({0: MES_INTEIRO, **QUINZENAS})
+    return t.dropna(how="all", subset=t.columns[2:])

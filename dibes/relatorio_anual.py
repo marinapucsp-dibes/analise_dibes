@@ -11,6 +11,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
 from . import anual
+from .config import rotulo_mes
 from .relatorio_pdf import CELULA, SECAO, SUBTITULO, TEXTO, TINTA_2, TITULO, num, tabela
 
 FORMATO_EXCEL = {"n": "#,##0", "R$": '"R$" #,##0.00', "%": '0.0"%"'}
@@ -46,8 +47,10 @@ def periodo_texto(nums: list[int]) -> str:
 
 
 def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por_unidade: pd.DataFrame,
-                      lancamentos: pd.DataFrame, nums: list[int] | None = None) -> bytes:
-    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses."""
+                      lancamentos: pd.DataFrame, nums: list[int] | None = None,
+                      quinzenas: pd.DataFrame | None = None) -> bytes:
+    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses.
+    `quinzenas`: passagens por quinzena (anual.passagens_por_quinzena), já no período."""
     nums = list(range(1, 13)) if nums is None else nums
     quadro = quadro.drop(columns=[m for m in range(1, 13) if m not in nums])
     por_sas, por_unidade = _so_meses(por_sas.copy(), nums), _so_meses(por_unidade.copy(), nums)
@@ -68,6 +71,16 @@ def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por
             por_unidade.rename(columns={i: anual.MESES_COLUNAS[i - 1] for i in nums}) \
                 .rename(columns={"sas": "SAS", "unidade": "Unidade", "tipo": "Tipo"}) \
                 .to_excel(xl, sheet_name="Cestas por unidade", index=False)
+        if quinzenas is not None and not quinzenas.empty:
+            quinzenas.assign(mes=quinzenas["mes"].map(rotulo_mes)) \
+                .rename(columns={"mes": "Mês", "quinzena": "Quinzena"}) \
+                .to_excel(xl, sheet_name="Passagens por quinzena", index=False)
+            aba = xl.sheets["Passagens por quinzena"]
+            for col, nome in enumerate(quinzenas.columns[2:], start=3):
+                formato = ('"R$" #,##0.00' if nome in ("Valor gasto com passagens", "Custo médio por passagem")
+                           else '0.0"%"' if nome.startswith("Taxa") else "#,##0")
+                for linha in range(2, len(quinzenas) + 2):
+                    aba.cell(row=linha, column=col).number_format = formato
         lanc = lancamentos[lancamentos["mes"].str.startswith(ano)
                            & lancamentos["mes"].str[5:7].astype(int).isin(nums)].copy()
         lanc["indicador"] = lanc["indicador"].map(lambda i: anual.ROTULO.get(i, i))
@@ -82,8 +95,28 @@ def gerar_excel_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, por
     return buf.getvalue()
 
 
-def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, nums: list[int] | None = None) -> bytes:
-    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses."""
+def tabela_quinzenas(quinzenas: pd.DataFrame):
+    """Tabela do PDF com as passagens por quinzena (uma linha por mês e quinzena)."""
+    curtos = {"Solicitações": "Solicitações", "Solicitações atendidas": "Solicitações\natendidas",
+              "Pessoas beneficiadas": "Pessoas\nbeneficiadas", "Passagens compradas": "Passagens\ncompradas",
+              "Passagens não utilizadas": "Passagens não\nutilizadas", "Valor gasto com passagens": "Valor gasto\n(R$)",
+              "Taxa de atendimento das solicitações": "Taxa de\natendimento",
+              "Custo médio por passagem": "Custo médio\npor passagem (R$)"}
+    colunas = list(quinzenas.columns[2:])
+    linhas = [["Mês", "Quinzena", *[curtos.get(c, c) for c in colunas]]]
+    for _, r in quinzenas.iterrows():
+        linhas.append([rotulo_mes(r["mes"]), Paragraph(r["quinzena"], CELULA), *[
+            valor_texto(r[c], "n2" if c in ("Valor gasto com passagens", "Custo médio por passagem")
+                        else "%" if c.startswith("Taxa") else "n") for c in colunas]])
+    t = tabela(linhas, [1.8 * cm, 4.2 * cm] + [2.3 * cm] * 5 + [2.8 * cm, 2.1 * cm, 2.6 * cm])
+    t.setStyle([("FONTSIZE", (0, 0), (-1, -1), 7)])
+    return t
+
+
+def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, nums: list[int] | None = None,
+                    quinzenas: pd.DataFrame | None = None) -> bytes:
+    """`nums`: meses do período (1..12); o quadro já deve vir calculado só com esses meses.
+    `quinzenas`: passagens por quinzena (anual.passagens_por_quinzena), já no período."""
     nums = list(range(1, 13)) if nums is None else nums
     por_sas = _so_meses(por_sas.copy(), nums)
     meses = [anual.MESES_COLUNAS[i - 1] for i in nums]
@@ -113,6 +146,9 @@ def gerar_pdf_anual(quadro: pd.DataFrame, ano: str, por_sas: pd.DataFrame, nums:
         t = tabela(linhas, larguras, tuple(destaque))
         t.setStyle([("FONTSIZE", (0, 0), (-1, -1), 7), ("FONT", (-1, 1), (-1, -1), "Helvetica-Bold", 7)])
         corpo.append(KeepTogether([Paragraph(atividade, SECAO), t, Spacer(1, 4)]))
+        if atividade == anual.PASSAGENS and quinzenas is not None and not quinzenas.empty:
+            corpo.append(KeepTogether([Paragraph("Passagens por quinzena", TEXTO), tabela_quinzenas(quinzenas),
+                                       Spacer(1, 4)]))
     nota = "Linhas em itálico e destacadas são calculadas a partir dos valores lançados."
     if anual.ALIMENTACAO in atividades:
         nota += (" As cestas concedidas pelas SAS/unidades e em emergências vêm do sistema de Cestas Básicas.")
