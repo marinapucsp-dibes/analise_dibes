@@ -230,15 +230,30 @@ def campo_numero(coluna, rotulo: str, unidade: str, atual, chave: str, ajuda: st
                                value=None if atual is None else int(atual), key=chave)
 
 
-def campos_quinzenais(mes: str, itens, existente: dict, valores: dict) -> dict[str, float]:
-    """Passagens: um campo por quinzena para cada indicador. Devolve os totais mensais lançados antes das
-    quinzenas (sem divisão), para não se perderem se as quinzenas ficarem em branco."""
+def campos_passagens(mes: str, forma: str, itens, existente: dict, valores: dict) -> dict[str, float]:
+    """Passagens: um campo por indicador (mensal) ou um por quinzena (quinzenal).
+
+    No quinzenal, devolve os totais mensais já gravados, que continuam valendo se as quinzenas ficarem em
+    branco."""
     A = anual.PASSAGENS
-    antigos = {i: existente[(A, i)] for i, _, _ in itens if (A, i) in existente}
-    if antigos:
-        st.info("Este mês foi lançado antes da divisão por quinzena: " + "; ".join(
-            f"{anual.ROTULO[i]}: {fmt_reais(v) if anual.UNIDADE[i] == 'R$' else fmt(v)}" for i, v in antigos.items())
-            + ". Esses totais continuam valendo enquanto as quinzenas estiverem em branco.", icon="ℹ️")
+    mensais = {i: existente[(A, i)] for i, _, _ in itens if (A, i) in existente}
+    quinzenas = {i: [existente.get((A, anual.chave_quinzena(i, q))) for q in anual.QUINZENAS] for i, _, _ in itens}
+    if forma == anual.MENSAL:
+        somas = {i: sum(v for v in vs if v is not None) for i, vs in quinzenas.items() if any(v is not None for v in vs)}
+        if somas:
+            st.info("Este mês estava lançado por quinzena. Os campos mostram a soma das duas quinzenas; ao salvar "
+                    "como mensal, fica só o total do mês.", icon="ℹ️")
+        colunas = st.columns(3)
+        for n, (indicador, rotulo, unidade) in enumerate(itens):
+            valores[(A, indicador)] = campo_numero(colunas[n % 3], rotulo, unidade,
+                                                   mensais.get(indicador, somas.get(indicador)),
+                                                   f"{mes}_{indicador}_mensal")
+        return {}
+    if mensais:
+        st.info("Este mês estava lançado como mensal: " + "; ".join(
+            f"{anual.ROTULO[i]}: {fmt_reais(v) if anual.UNIDADE[i] == 'R$' else fmt(v)}" for i, v in mensais.items())
+            + ". Preencha as quinzenas para substituir; o item com as duas quinzenas em branco mantém o total "
+              "do mês.", icon="ℹ️")
     colunas = st.columns(2)
     for coluna, (q, titulo) in zip(colunas, anual.QUINZENAS.items()):
         coluna.markdown(f"**{titulo}**")
@@ -246,7 +261,7 @@ def campos_quinzenais(mes: str, itens, existente: dict, valores: dict) -> dict[s
             chave = anual.chave_quinzena(indicador, q)
             valores[(A, chave)] = campo_numero(coluna, rotulo, unidade, existente.get((A, chave)),
                                                f"{mes}_{chave}")
-    return antigos
+    return mensais
 
 
 def pagina_lancar():
@@ -262,6 +277,12 @@ def pagina_lancar():
     registros, emergencias = carregar_cestas()
     sistema = anual.cestas_do_sistema(registros, emergencias)
     sistema = dict(zip(sistema[sistema["mes"] == mes]["indicador"], sistema[sistema["mes"] == mes]["valor"]))
+    formas = [anual.MENSAL, anual.QUINZENAL]
+    forma = st.radio("Passagens deste mês lançadas por", formas, horizontal=True, key=f"forma_{mes}",
+                     index=formas.index(anual.forma_passagens(mes, do_mes["indicador"])),
+                     format_func={anual.MENSAL: "Mês inteiro (mensal)",
+                                  anual.QUINZENAL: "Quinzena (1 a 15 e 16 a 30/31)"}.get,
+                     help="Até julho/2026 as passagens eram informadas por mês; depois, por quinzena.")
 
     with st.form(f"lancar_{mes}"):
         valores: dict[tuple[str, str], float | None] = {}
@@ -269,7 +290,7 @@ def pagina_lancar():
         for atividade, itens in anual.CATALOGO.items():
             st.subheader(atividade)
             if atividade == anual.PASSAGENS:
-                mensais_antigos = campos_quinzenais(mes, itens, existente, valores)
+                mensais_antigos = campos_passagens(mes, forma, itens, existente, valores)
                 continue
             colunas = st.columns(3)
             for i, (indicador, rotulo, unidade) in enumerate(itens):

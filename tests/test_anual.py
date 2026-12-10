@@ -187,3 +187,12 @@ def test_passagens_por_quinzena():
     xl = pd.read_excel(io.BytesIO(relatorio_anual.gerar_excel_anual(
         quadro.reset_index(), "2026", pd.DataFrame(), pd.DataFrame(), base, quinzenas=t)), sheet_name=None)
     assert xl["Passagens por quinzena"]["Quinzena"].tolist()[1] == "1ª quinzena (1 a 15)"
+
+
+def test_forma_das_passagens_do_mes():
+    q = anual.chave_quinzena
+    assert anual.forma_passagens("2026-07", []) == anual.MENSAL  # até julho: mensal
+    assert anual.forma_passagens("2026-08", []) == anual.QUINZENAL
+    assert anual.forma_passagens("2026-09", ["passagens_compradas"]) == anual.MENSAL  # o que já foi lançado vale
+    assert anual.forma_passagens("2026-03", [q("solicitacoes", 1), "protocolos_respondidos"]) == anual.QUINZENAL
+    assert anual.forma_passagens("2026-09", ["protocolos_respondidos"]) == anual.QUINZENAL

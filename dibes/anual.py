@@ -68,7 +68,20 @@ MESES_COLUNAS = [m.capitalize() for m in MESES_ABREV]
 # O mês é a soma das duas. Meses lançados antes disso (sem quinzena) continuam valendo como total do mês.
 QUINZENAS = {1: "1ª quinzena (1 a 15)", 2: "2ª quinzena (16 a 30/31)"}
 QUINZENAIS = [ind for ind, _, _ in CATALOGO[PASSAGENS]]
-MES_INTEIRO = "Mês inteiro (sem quinzena)"
+MES_INTEIRO = "Mensal (mês inteiro)"
+MENSAL, QUINZENAL = "Mensal", "Quinzenal"
+# até julho/2026 as passagens eram informadas por mês; depois, por quinzena
+ULTIMO_MES_MENSAL = "2026-07"
+
+
+def forma_passagens(mes: str, indicadores) -> str:
+    """Forma de lançamento das passagens do mês: a do que já foi lançado ou, sem lançamento, a da época."""
+    lancados = [i for i in indicadores if separar_quinzena(i)[0] in QUINZENAIS]
+    if any(separar_quinzena(i)[1] for i in lancados):
+        return QUINZENAL
+    if lancados:
+        return MENSAL
+    return MENSAL if mes <= ULTIMO_MES_MENSAL else QUINZENAL
 
 
 def chave_quinzena(indicador: str, quinzena: int) -> str:
